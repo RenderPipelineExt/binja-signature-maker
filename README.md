@@ -74,13 +74,18 @@ Edit it via **Signature Maker \ Edit Custom Template** (multi-line) or under
 | `{address}`    | Target address                                                |
 | `{modifiers}`  | Chain that gets from the match address to the target address |
 
-`{modifiers}` is built from three settings, so it fits your pattern-scanning library:
+`{modifiers}` is built from these settings, so it fits your pattern-scanning library:
 
-| Setting              | Default             | Used when                                                    |
-|----------------------|---------------------|--------------------------------------------------------------|
-| RIP Modifier         | `.rip()`            | The signature starts at an instruction that references the target with a relative operand (`{operand_offset}`, `{instruction_length}` are available) |
-| Dereference Modifier | `.deref()`          | The resolved address holds a pointer to the target            |
-| Offset Modifier      | `.offset({offset})` | The target is a fixed distance from the resolved address       |
+| Setting                 | Default                                         | Used when                                                                                   |
+|-------------------------|-------------------------------------------------|---------------------------------------------------------------------------------------------|
+| RIP Modifier            | `.rip({operand_offset}, {instruction_length})` | The signature starts at an instruction that references the target with a relative operand |
+| RIP Modifier (Defaults) | `.rip()`                                        | Same, but the operand offset and instruction length equal the RIP defaults                  |
+| Dereference Modifier    | `.deref()`                                      | The resolved address holds a pointer to the target                                          |
+| Offset Modifier         | `.offset({offset})`                             | The target is a fixed distance from the resolved address                                    |
+
+The RIP defaults (operand offset `3`, instruction length `7`) match a
+`mov`/`lea reg, [rip+X]`. Anything else gets explicit arguments, so a
+`call sub_413770` (`E8 ? ? ? ?`) produces `ptr.rip(1, 5)`.
 
 With the default template, a signature found at a reference to `g_AllTypeScope`
 produces:

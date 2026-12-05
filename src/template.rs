@@ -11,6 +11,9 @@ use crate::signature::{Signature, SignatureStyle};
 
 const TEMPLATE_KEY: &str = "signatureMaker.template";
 const RIP_KEY: &str = "signatureMaker.modifierRip";
+const RIP_DEFAULT_KEY: &str = "signatureMaker.modifierRipDefault";
+const RIP_DEFAULT_OPERAND_OFFSET_KEY: &str = "signatureMaker.ripDefaultOperandOffset";
+const RIP_DEFAULT_INSTRUCTION_LENGTH_KEY: &str = "signatureMaker.ripDefaultInstructionLength";
 const DEREF_KEY: &str = "signatureMaker.modifierDeref";
 const OFFSET_KEY: &str = "signatureMaker.modifierOffset";
 
@@ -36,10 +39,17 @@ impl Modifier {
             Self::Rip {
                 operand_offset,
                 instruction_length,
-            } => settings
-                .get_string(RIP_KEY)
-                .replace("{operand_offset}", &operand_offset.to_string())
-                .replace("{instruction_length}", &instruction_length.to_string()),
+            } => {
+                let is_default = *operand_offset as u64
+                    == settings.get_integer(RIP_DEFAULT_OPERAND_OFFSET_KEY)
+                    && *instruction_length as u64
+                        == settings.get_integer(RIP_DEFAULT_INSTRUCTION_LENGTH_KEY);
+
+                settings
+                    .get_string(if is_default { RIP_DEFAULT_KEY } else { RIP_KEY })
+                    .replace("{operand_offset}", &operand_offset.to_string())
+                    .replace("{instruction_length}", &instruction_length.to_string())
+            }
             Self::Deref => settings.get_string(DEREF_KEY),
             Self::Offset(offset) => settings
                 .get_string(OFFSET_KEY)
@@ -89,32 +99,50 @@ pub fn register_settings() {
             TEMPLATE_KEY,
             "Custom Template",
             "Output template for the \"Custom Template\" style. Placeholders: {name}, {name_snake}, {module}, {signature}, {address}, {modifiers}. Edit it with \"Signature Maker\\Edit Custom Template\" for multi-line input.",
-            DEFAULT_TEMPLATE,
+            json!(DEFAULT_TEMPLATE),
         ),
         (
             RIP_KEY,
             "RIP Modifier",
             "Inserted into {modifiers} when the signature starts at an instruction whose relative operand must be resolved. Placeholders: {operand_offset}, {instruction_length}.",
-            ".rip()",
+            json!(".rip({operand_offset}, {instruction_length})"),
+        ),
+        (
+            RIP_DEFAULT_KEY,
+            "RIP Modifier (Defaults)",
+            "Used instead of \"RIP Modifier\" when the operand offset and instruction length equal the RIP defaults below.",
+            json!(".rip()"),
+        ),
+        (
+            RIP_DEFAULT_OPERAND_OFFSET_KEY,
+            "RIP Default Operand Offset",
+            "Operand offset your RIP helper assumes when called without arguments.",
+            json!(3),
+        ),
+        (
+            RIP_DEFAULT_INSTRUCTION_LENGTH_KEY,
+            "RIP Default Instruction Length",
+            "Instruction length your RIP helper assumes when called without arguments.",
+            json!(7),
         ),
         (
             DEREF_KEY,
             "Dereference Modifier",
             "Inserted into {modifiers} when the resolved address holds a pointer to the target.",
-            ".deref()",
+            json!(".deref()"),
         ),
         (
             OFFSET_KEY,
             "Offset Modifier",
             "Inserted into {modifiers} when the target is at a fixed distance from the resolved address. Placeholder: {offset}.",
-            ".offset({offset})",
+            json!(".offset({offset})"),
         ),
     ];
 
     for (key, title, description, default) in entries {
         let properties = json!({
             "title": title,
-            "type": "string",
+            "type": if default.is_number() { "number" } else { "string" },
             "description": description,
             "default": default,
             "ignore": ["SettingsProjectScope", "SettingsResourceScope"],
@@ -132,6 +160,16 @@ pub fn current_template() -> String {
 
 pub fn set_template(template: &str) {
     Settings::global().set_string(TEMPLATE_KEY, template);
+}
+
+pub fn resolve_target(view: &BinaryView, address: u64) -> u64 {
+    let functions = view.functions_containing(address);
+
+    if functions.is_empty() || functions.iter().any(|f| f.start() == address) {
+        return address;
+    }
+
+    relative_operand(view, address).map_or(address, |(_, _, resolved)| resolved)
 }
 
 fn resolve_modifiers(view: &BinaryView, candidate: u64, target: u64) -> Vec<Modifier> {

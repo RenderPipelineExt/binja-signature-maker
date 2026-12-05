@@ -431,6 +431,7 @@ impl AddressCommand for MakeSignatureCommand {
         };
 
         let view = view.to_owned();
+        let target = template::resolve_target(&view, addr);
         let result_msg = Arc::new(Mutex::new(None));
         let signature = Arc::new(Mutex::new(None));
 
@@ -440,7 +441,7 @@ impl AddressCommand for MakeSignatureCommand {
         let _ = run_progress_dialog("Generating signature...", true, move |progress| {
             let mut candidates = vec![addr];
 
-            for code in &view.code_refs_to_addr(addr) {
+            for code in &view.code_refs_to_addr(target) {
                 if !candidates.contains(&code.address) {
                     candidates.push(code.address);
                 }
@@ -469,10 +470,10 @@ impl AddressCommand for MakeSignatureCommand {
 
                     match hits.len() {
                         1 => {
-                            let sig_str = format.render(&view, &sig, addr, candidate);
+                            let sig_str = format.render(&view, &sig, target, candidate);
                             *sig_out.lock() = Some(sig_str.clone());
                             *msg_out.lock() =
-                                Some(format_success_message(&view, addr, candidate, &sig_str));
+                                Some(format_success_message(&view, target, candidate, &sig_str));
                             return;
                         }
                         0 => break, // signature matched nothing, skip
