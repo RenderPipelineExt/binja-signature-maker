@@ -18,6 +18,7 @@ use crate::{
     template::TemplateContext,
 };
 
+mod selection;
 mod signature;
 mod template;
 
@@ -352,23 +353,28 @@ fn format_success_message(
 }
 
 fn prompt_style_and_wildcards(title: &str) -> Option<(OutputFormat, bool)> {
+    let choices = SignatureStyle::choices()
+        .iter()
+        .map(|s| s.to_string())
+        .chain(["Custom Template (see Settings)".to_string()])
+        .collect::<Vec<_>>();
+
+    let last_style = selection::style(choices.len());
+    let last_use_wildcards = selection::use_wildcards();
+
     let mut form = Form::new_with_fields(
         title,
         vec![
             FormInputField::Choice {
                 prompt: "Style".into(),
-                choices: SignatureStyle::choices()
-                    .iter()
-                    .map(|s| s.to_string())
-                    .chain(["Custom Template (see Settings)".to_string()])
-                    .collect(),
-                default: Some(0),
-                value: 0,
+                choices,
+                default: Some(last_style),
+                value: last_style,
             },
             FormInputField::Checkbox {
                 prompt: "Use Wildcards".into(),
-                default: Some(true),
-                value: true,
+                default: Some(last_use_wildcards),
+                value: last_use_wildcards,
             },
         ],
     );
@@ -377,19 +383,23 @@ fn prompt_style_and_wildcards(title: &str) -> Option<(OutputFormat, bool)> {
         return None;
     }
 
-    let format = match form.fields[0] {
-        FormInputField::Choice { value, .. } if value == SignatureStyle::choices().len() => {
-            OutputFormat::Template
-        }
-        FormInputField::Choice { value, .. } => {
-            OutputFormat::Style(SignatureStyle::from_index(value))
-        }
+    let style_idx = match form.fields[0] {
+        FormInputField::Choice { value, .. } => value,
         _ => unreachable!(),
     };
 
     let use_wildcards = match form.fields[1] {
         FormInputField::Checkbox { value, .. } => value,
         _ => unreachable!(),
+    };
+
+    selection::set_style(style_idx);
+    selection::set_use_wildcards(use_wildcards);
+
+    let format = if style_idx == SignatureStyle::choices().len() {
+        OutputFormat::Template
+    } else {
+        OutputFormat::Style(SignatureStyle::from_index(style_idx))
     };
 
     Some((format, use_wildcards))
@@ -640,6 +650,8 @@ struct FindSignatureCommand;
 
 impl Command for FindSignatureCommand {
     fn action(&self, view: &BinaryView) {
+        let last_input_format = selection::input_format(3);
+
         let mut form = Form::new_with_fields(
             "Find Signature",
             vec![
@@ -655,8 +667,8 @@ impl Command for FindSignatureCommand {
                         "C Byte Array".into(),
                         "C Byte Array + Bitmask".into(),
                     ],
-                    default: Some(0),
-                    value: 0,
+                    default: Some(last_input_format),
+                    value: last_input_format,
                 },
                 FormInputField::TextLine {
                     prompt: "Bitmask (Optional, for C-style)".into(),
@@ -683,6 +695,8 @@ impl Command for FindSignatureCommand {
             FormInputField::Choice { value, .. } => value,
             _ => unreachable!(),
         };
+
+        selection::set_input_format(format_idx);
 
         let bitmask_text = match &form.fields[2] {
             FormInputField::TextLine { value, .. } => value.clone(),
@@ -842,6 +856,7 @@ pub extern "C" fn CorePluginInit() -> bool {
     }));
 
     template::register_settings();
+    selection::register_settings();
 
     register_command_for_address(
         "Signature Maker\\Make Signature",
